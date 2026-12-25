@@ -43,6 +43,12 @@ every shell command the app can run is defined there.
   CPU topology, and the head of `/proc/meminfo`.
 - **Flash layout**: the `by-name` directories resolved to `mmcblkXpN` devices
   with sizes, plus `/proc/partitions`, `/proc/mounts` and `df`.
+- **Power rails / regulator map**: the regulator inventory from
+  `/sys/class/regulator`, the consumer→regulator tree from
+  `/sys/kernel/debug/regulator/regulator_summary` (root), the supply links of
+  the eMMC/sdhci controllers, and device-tree `regulator-name` / `*-supply`
+  entries where exposed. This is generic (Qualcomm/MediaTek/...) and read-only;
+  it shows which rail powers each device without reverse-engineering anything.
 - **Partition hexdumps**: a hexdump of the first few KiB of the small
   security/config partitions and other partitions under ~1 MiB, produced with
   read-only `dd`. The app attaches no meaning to these bytes.

@@ -153,6 +153,9 @@ public class SurveyRunner {
         r.append("# /proc/mounts\n").append(cmd("cat /proc/mounts")).append('\n');
         r.append("# df\n").append(cmd("df")).append('\n');
 
+        section(r, "POWER RAILS / REGULATOR MAP");
+        powerRails(r);
+
         section(r, "PARTITION HEXDUMPS (read-only, security/config + small partitions)");
         r.append("# Only partitions read with 'dd if=... count=...' (never written).\n");
         r.append("# security-named partitions: first " + MATCH_DUMP_KIB + " KiB; "
@@ -321,6 +324,88 @@ public class SurveyRunner {
             totalDumped += data.length;
             r.append(hexdump(data, data.length, 0)).append('\n');
         }
+    }
+
+    /**
+     * Records which power regulator / rail supplies each device, with emphasis on
+     * the eMMC / sdhci controller. All read-only. Generic across SoCs (Qualcomm,
+     * MediaTek, ...) - it reads only sysfs/debugfs/device-tree, interprets
+     * nothing, and encodes nothing device-specific. Root-only parts are marked
+     * "needs root" when su is absent.
+     */
+    private void powerRails(StringBuilder r) {
+        r.append("# Maps which regulator/rail supplies each device (esp. the eMMC/sdhci\n");
+        r.append("# controller). Read-only: reads sysfs, debugfs and device-tree only.\n\n");
+
+        // 1) Regulator inventory - world readable, no root required.
+        r.append("## 1) Regulator inventory (/sys/class/regulator)\n");
+        String inv = cmd("for d in /sys/class/regulator/*; do "
+                + "if [ -e \"$d/name\" ]; then echo \"-- $d\"; "
+                + "for f in name state type num_users microvolts min_microvolts max_microvolts requested_microamps; do "
+                + "if [ -e \"$d/$f\" ]; then echo \"  $f=$(cat \"$d/$f\" 2>/dev/null)\"; fi; done; fi; done");
+        r.append(trimCap(inv, 60000)).append('\n');
+
+        // 2) Consumer -> regulator tree from debugfs (root only; best single artifact).
+        r.append("## 2) Consumer -> regulator map (debugfs regulator_summary) [root]\n");
+        if (root) {
+            String sum = cmd("cat /sys/kernel/debug/regulator/regulator_summary 2>/dev/null");
+            if (sum == null || sum.trim().length() == 0) {
+                r.append("  [regulator_summary not present on this kernel]\n");
+                String ls = cmd("ls /sys/kernel/debug/regulator 2>/dev/null");
+                if (ls != null && ls.trim().length() > 0) {
+                    r.append("  debugfs regulator entries:\n").append(trimCap(ls, 20000)).append('\n');
+                }
+            } else {
+                r.append(trimCap(sum, 120000)).append('\n');
+            }
+        } else {
+            r.append("  [needs root]\n");
+        }
+        r.append('\n');
+
+        // 3) eMMC / sdhci controller supply links.
+        r.append("## 3) eMMC / sdhci controller supply links\n");
+        String mmc = cmd("for h in /sys/class/mmc_host/mmc*; do "
+                + "if [ -e \"$h\" ]; then dev=$(readlink -f \"$h/device\" 2>/dev/null); "
+                + "echo \"-- $h -> $dev\"; "
+                + "if [ -n \"$dev\" ]; then "
+                + "cat \"$dev/uevent\" 2>/dev/null | grep -iE \"OF_|DRIVER|MODALIAS\"; "
+                + "if [ -e \"$dev/of_node/name\" ]; then echo \"  of_node.name=$(cat \"$dev/of_node/name\" 2>/dev/null | tr -d '\\000')\"; fi; "
+                + "ls -l \"$dev\" 2>/dev/null | grep -iE \"regulator|supplier|consumer|supply\"; "
+                + "fi; fi; done");
+        r.append(trimCap(mmc, 40000));
+        String sdhci = cmd("for d in $(ls -d /sys/devices/platform/*/*.sdhci /sys/devices/platform/*.sdhci /sys/devices/soc/*.sdhci /sys/devices/soc.0/*.sdhci 2>/dev/null); do "
+                + "echo \"-- $d\"; "
+                + "if [ -e \"$d/of_node/name\" ]; then echo \"  of_node.name=$(cat \"$d/of_node/name\" 2>/dev/null | tr -d '\\000')\"; fi; "
+                + "ls -l \"$d\" 2>/dev/null | grep -iE \"regulator|supplier|consumer|supply\"; done");
+        if (sdhci != null && sdhci.trim().length() > 0) r.append(trimCap(sdhci, 40000));
+        r.append('\n');
+
+        // 4) Device-tree supplies (best effort, read-only).
+        r.append("## 4) Device-tree supplies (best-effort)\n");
+        String chk = cmd("if [ -d /sys/firmware/devicetree/base ]; then echo A; "
+                + "elif [ -d /proc/device-tree ]; then echo B; else echo N; fi").trim();
+        String dt = null;
+        if (chk.endsWith("A")) dt = "/sys/firmware/devicetree/base";
+        else if (chk.endsWith("B")) dt = "/proc/device-tree";
+        if (dt == null) {
+            r.append("  [device-tree not exposed]\n");
+        } else {
+            r.append("  base=").append(dt).append('\n');
+            String rn = cmd("find " + dt + " -name regulator-name 2>/dev/null | head -n 250 | "
+                    + "while read f; do echo \"$f = $(cat \"$f\" 2>/dev/null | tr -d '\\000')\"; done");
+            r.append("  regulator-name nodes:\n").append(trimCap(rn, 40000)).append('\n');
+            String sup = cmd("for n in $(find " + dt + " -type d \\( -name '*sdhc*' -o -name '*mmc*' \\) 2>/dev/null | head -n 20); do "
+                    + "echo \"-- $n\"; ls \"$n\" 2>/dev/null | grep -- '-supply'; done");
+            r.append("  sdhci/mmc node supply properties:\n").append(trimCap(sup, 20000)).append('\n');
+        }
+    }
+
+    /** Cap a captured string so the report stays reasonable. */
+    private String trimCap(String s, int max) {
+        if (s == null) return "";
+        if (s.length() <= max) return s;
+        return s.substring(0, max) + "\n  [...truncated " + (s.length() - max) + " chars...]\n";
     }
 
     /* --------------------------- helpers ------------------------------ */
