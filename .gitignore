@@ -1,0 +1,15 @@
+# Build outputs and generated artifacts
+/build/
+*.apk
+*.dex
+*.class
+
+# Keystores / secrets - never commit
+*.keystore
+*.jks
+*.keystore.*
+
+# Editor / OS cruft
+.idea/
+*.iml
+.DS_Store
