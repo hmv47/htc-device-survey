@@ -10,7 +10,9 @@ final class Redactor {
 
     private static final Pattern KEY = Pattern.compile(
             "(?i)serial|imei|meid|imsi|iccid|mac|bdaddr|bt[._]?addr|address|hostname|barcode"
-            + "|android_?id|device_?id|\\.sn$|\\besn\\b|msisdn|phone_?number|line1");
+            + "|android_?id|device_?id|\\.sn$|\\.di$|\\besn\\b|msisdn|phone_?number|line1");
+    // a key that names where an address is kept holds none
+    private static final Pattern PLAIN = Pattern.compile("(?i)_path$");
     private static final Pattern DIGITS = Pattern.compile("(?<![0-9A-Za-z])[0-9]{14,20}(?![0-9A-Za-z])");
     private static final Pattern MAC = Pattern.compile("(?<![0-9A-Fa-f:])(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}(?![0-9A-Fa-f:])");
 
@@ -27,7 +29,7 @@ final class Redactor {
     }
 
     boolean sensitive(String key) {
-        return on && KEY.matcher(key).find();
+        return on && KEY.matcher(key).find() && !PLAIN.matcher(key).find();
     }
 
     String value(String key, String v) {

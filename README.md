@@ -11,9 +11,10 @@ boot-chain partitions and the kernel's debug files. Without root it still
 writes a report from everything an app may read and marks the rest
 `unreadable`.
 
-Version 2.0 has been run against file copies and firmware images of six HTC
-models. Its first runs on phones are still to come; if a report looks wrong,
-that is worth telling.
+Version 2.1 has been run against file copies and firmware images of six HTC
+models and on one phone, a Verizon One M8 on Android 4.4.4 (from adb, with
+and without root). That run found three faults, fixed since; if a report
+looks wrong, that is worth telling.
 
 ## It only reads
 
@@ -116,9 +117,17 @@ starts no `su`. Options: `--out FILE`, `--raw`, `--no-redact`, `--no-su`,
 `--su-cmd PROG` (a program that gives a root shell), `--root DIR` (survey a
 copy of a phone's files), `--props FILE`.
 
-This has not been tried on Android 4.x and older. If `app_process` refuses an
-APK that is not installed there, install it and use the path
-`pm path org.htcsurvey` prints.
+On Android 4.4 and older the shell user may not write the system's dex
+cache and `app_process` stops with "Dex cache directory isn't writable". Give
+it a directory of its own:
+
+```sh
+mkdir -p /data/local/tmp/sv/dalvik-cache
+ANDROID_DATA=/data/local/tmp/sv CLASSPATH=/data/local/tmp/device-survey.apk app_process /system/bin org.htcsurvey.Cli --out /data/local/tmp/survey.txt
+```
+
+Run this way on Android 4.4.4 (a Verizon One M8, with and without its `su`);
+nothing older was tried.
 
 ## For whoever reads the reports
 

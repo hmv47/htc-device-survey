@@ -142,8 +142,10 @@ link("/sys/devices/msm_sdcc.1/driver", "../../bus/platform/drivers/msm_sdcc")
 put("/sys/devices/msm_sdcc.1/uevent", "DRIVER=msm_sdcc\nMODALIAS=platform:msm_sdcc\n")
 ext = bytearray(512)
 ext[192], ext[171], ext[173], ext[162], ext[175], ext[179], ext[221], ext[224] = 6, 0x01, 0, 1, 1, 0, 16, 1
+ext[196], ext[504] = 0x17, 1
 struct.pack_into("<I", ext, 212, 61071360)
-put("/sys/kernel/debug/mmc0/mmc0:0001/ext_csd", ext.hex() + "\n")
+# 3.4 kernels print the last byte first
+put("/sys/kernel/debug/mmc0/mmc0:0001/ext_csd", (ext[::-1] if stale else ext).hex() + "\n")
 put("/sys/kernel/debug/mmc0/ios", "clock:\t\t50000000 Hz\nvdd:\t\t18 (3.0 ~ 3.1 V)\n")
 for n, (name, consumer) in enumerate((("8921_l5", "msm_sdcc.1-sdc_vdd"), ("8921_s4", "msm_sdcc.1-sdc_vdd_io"),
                                       ("8921_l9", None))):
@@ -207,7 +209,8 @@ put("/system/build.prop", "\n".join((
     "ro.build.version.release=5.0.2", "ro.build.version.sdk=21", "ro.aa.romver=9.99.401.1", "ro.mid=0PXX10000",
     "ro.cid=HTC__001", "ro.bootloader=1.00.0000", "ro.board.platform=msm8960", "ro.hardware=fake",
     "ro.serialno=" + SERIAL, "ro.boot.btmacaddr=" + MAC, "ro.build.fingerprint=htc/fake/fake:5.0.2/LRX22G/1.1:user/release-keys",
-    "persist.radio.something=1", "ro.note=wifi " + MAC + " here")) + "\n")
+    "persist.radio.something=1", "ro.note=wifi " + MAC + " here",
+    "ro.di=0123456789abcdef0123456789abcdef", "ro.bt.bdaddr_path=/sys/module/fake/bdaddr")) + "\n")
 put("/proc/last_kmsg", "\n".join((
     "[HBOOT] EMMC_WP_MAGIC_2 type:7E", "[HBOOT] read_simlock_password 87654321 secure_flag",
     "[HBOOT] secure_flag 3", "[HBOOT] write protect on, serial " + SERIAL, "<6>[ 0.0] unrelated line",

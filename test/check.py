@@ -25,7 +25,7 @@ def has(section, key, part):
     ok(any(x is not None and part in x for x in vs), "[%s] %s should hold %r, is %r" % (section, key, part, v))
 
 
-secrets = ("TESTSERIAL01", "356938035643809", "00:11:22:33:44:55")
+secrets = ("TESTSERIAL01", "356938035643809", "00:11:22:33:44:55", "0123456789abcdef0123456789abcdef")
 if mode == "open":
     ok("TESTSERIAL01" in text, "serial expected with --no-redact")
     has("survey", "redacted", "no")
@@ -35,6 +35,8 @@ else:
     has("props", "ro.serialno", "<redacted>")
     has("props", "ro.boot.btmacaddr", "<redacted>")
     has("props", "ro.note", "wifi <redacted> here")
+    has("props", "ro.di", "<redacted>")
+    has("props", "ro.bt.bdaddr_path", "/sys/module/fake/bdaddr")
     has("kernel", "cmdline", "androidboot.serialno=<redacted>")
     has("kernel", "cmdline", "androidboot.mid=0PXX10000")
 ok("87654321" not in text, "SIM-lock line in the report")
@@ -79,6 +81,8 @@ has("emmc", "host.driver", "msm_sdcc")
 has("emmc", "ext_csd.user_wp", "0x01 US_PWR_WP_EN")
 has("emmc", "ext_csd.wp_group_bytes", "8388608")
 has("emmc", "ext_csd.sec_count", "61071360")
+has("emmc", "ext_csd.rev", "6")
+has("emmc", "ext_csd.printed", "byte 511 first" if mode == "stale" else "byte 0 first")
 has("emmc", "ios", "clock: 50000000 Hz")
 ok("serial" not in r["emmc"] and "cid" not in r["emmc"], "card serial or cid key")
 has("regulators", "emmc_supply", "8921_s4 (msm_sdcc.1-sdc_vdd_io)")

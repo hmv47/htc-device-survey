@@ -27,7 +27,7 @@ final class Survey {
         String root = "none";
     }
 
-    static final String VERSION = "2.0";
+    static final String VERSION = "2.1";
 
     static final class Part {
         String dev, name, nameFrom;
@@ -50,6 +50,8 @@ final class Survey {
         { "bb6b3b90ab844048c7e096f32efe634be38dee4c380e19b7988d1a49b63c7e00", "tz of EVO 3D GSM 3.28.707.1" },
         { "70f28d18869c3bb71bc3377140ad7c053345999a7dc5c008065051968f5ae6b8", "tz of One M9 4.28.401.3" },
         { "c17a4257f33e589fee2a77732b77379cfc8207616ac106d6b3cc7943f9893704", "tz of HTC 10 Lifestyle 2.22.401.13" },
+        { "a4ba86f74b3b021e25a0bda48dbcf9a0ea5a08da8711e71d88cfaf6d6bd614ee", "tz of One M8 Verizon 2.21.605.2" },
+        { "4e9c903f106af2c9b3f8e83afdce8c9f3c0413367dc710fb614185e15d0c062f", "tz of One M8 Verizon 6.21.605.3" },
     };
 
     private static final String[] PROP_PREFIXES = {
@@ -620,8 +622,10 @@ final class Survey {
         String dbg = "/sys/kernel/debug/" + host;
         String ios = src.text(dbg + "/ios");
         if (ios != null) for (String l : ios.split("\n")) if (l.trim().length() > 0) kv("ios", l.trim().replaceAll("\\s+", " "));
-        byte[] e = Formats.extCsd(src.text(dbg + "/" + card + "/ext_csd"));
+        String hex = src.text(dbg + "/" + card + "/ext_csd");
+        byte[] e = Formats.extCsd(hex);
         if (e == null) { kv("ext_csd", "unreadable (needs root and debugfs)"); return; }
+        kv("ext_csd.printed", Formats.extCsdOrder(hex, e));
         kv("ext_csd.rev", Integer.toString(e[192] & 0xff));
         int wp = e[171] & 0xff;
         String wps = String.format(Locale.US, "0x%02x", wp)

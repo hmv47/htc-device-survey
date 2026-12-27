@@ -252,7 +252,7 @@ final class Formats {
 
     /* ---------------------------------------------------------- eMMC */
 
-    /** debugfs prints EXT_CSD as 1024 hex digits. */
+    /** debugfs prints EXT_CSD as 1024 hex digits; 3.4 kernels print byte 511 first. */
     static byte[] extCsd(String hex) {
         if (hex == null) return null;
         hex = hex.trim();
@@ -263,6 +263,22 @@ final class Formats {
         } catch (NumberFormatException e) {
             return null;
         }
-        return b;
+        if (extCsdSane(b)) return b;
+        byte[] r = new byte[512];
+        for (int i = 0; i < 512; i++) r[i] = b[511 - i];
+        return extCsdSane(r) ? r : b;
+    }
+
+    /** A revision, a card type, a size, and the standard command set in S_CMD_SET. */
+    static boolean extCsdSane(byte[] b) {
+        return (b[192] & 0xff) <= 9 && b[196] != 0 && u32(b, 212) != 0 && (b[504] & 1) != 0;
+    }
+
+    /** Whether extCsd() had to turn the digits round. */
+    static String extCsdOrder(String hex, byte[] parsed) {
+        if (!extCsdSane(parsed)) return "unsure, the values fit neither byte order";
+        return Integer.parseInt(hex.trim().substring(2 * 192, 2 * 192 + 2), 16) == (parsed[192] & 0xff)
+                && Integer.parseInt(hex.trim().substring(2 * 196, 2 * 196 + 2), 16) == (parsed[196] & 0xff)
+                ? "byte 0 first" : "byte 511 first, turned round";
     }
 }
