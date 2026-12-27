@@ -139,7 +139,7 @@ of a boot image, the signature in front (if any) and the image.
 
 No Gradle or Android Studio: `aapt2`, `javac`, `d8`, `zipalign`, `apksigner`.
 Needs an Android SDK with `platforms;android-23` and `build-tools;34.0.0`, and
-a JDK.
+JDK 17 (this `d8` fails on classes made by the `javac` of JDK 21).
 
 ```sh
 SDK=/path/to/android-sdk KS=/path/to/keystore ./build.sh    # build/device-survey.apk

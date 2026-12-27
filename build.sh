@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # Command-line build: aapt2 link -> javac -> d8 -> zipalign -> apksigner.
-# Needs an Android SDK with platforms;android-23 and build-tools;34.0.0, and a JDK.
+# Needs an Android SDK with platforms;android-23 and build-tools;34.0.0, and JDK 17.
 #   SDK=/path/to/sdk KS=/path/to/release.keystore ./build.sh
 # KS=none stops before signing and leaves build/app-unsigned.apk.
 # An update installs over an older version only when signed with the same key.

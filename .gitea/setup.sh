@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # For the workflows, not for a normal computer: installs a JDK and the parts of
-# the Android SDK that build.sh needs. Usage: .gitea/setup.sh SDK_FOLDER
+# the Android SDK that build.sh needs. JDK 17, because d8 34.0.0 fails on classes
+# made by javac 21. Usage: .gitea/setup.sh SDK_FOLDER
 set -euo pipefail
 sdk=$1
 
 apt-get update -q
-apt-get install -y -q --no-install-recommends openjdk-21-jdk-headless python3 jq unzip
+apt-get install -y -q --no-install-recommends openjdk-17-jdk-headless python3 jq unzip
 
 # name, SHA-256 (Google publishes the SHA-1 in repository2-3.xml, compared on
 # 2026-12-28), folder in the archive, folder in the SDK
