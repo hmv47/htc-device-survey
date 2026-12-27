@@ -1,0 +1,268 @@
+package org.htcsurvey;
+
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+/** The on-disk formats the report describes. Parsing only; no I/O. */
+final class Formats {
+    private Formats() { }
+
+    static long u32(byte[] b, int o) {
+        return (b[o] & 0xffL) | (b[o + 1] & 0xffL) << 8 | (b[o + 2] & 0xffL) << 16 | (b[o + 3] & 0xffL) << 24;
+    }
+
+    static int u16(byte[] b, int o) {
+        return (b[o] & 0xff) | (b[o + 1] & 0xff) << 8;
+    }
+
+    static long u64(byte[] b, int o) {
+        return u32(b, o) | u32(b, o + 4) << 32;
+    }
+
+    static String latin1(byte[] b, int off, int len) {
+        char[] c = new char[len];
+        for (int i = 0; i < len; i++) c[i] = (char) (b[off + i] & 0xff);
+        return new String(c);
+    }
+
+    static String cstr(byte[] b, int off, int max) {
+        int n = 0;
+        while (n < max && off + n < b.length && b[off + n] != 0) n++;
+        return latin1(b, off, n);
+    }
+
+    static String hex(byte[] b, int off, int len) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < len; i++) sb.append(String.format(Locale.US, "%02x", b[off + i] & 0xff));
+        return sb.toString();
+    }
+
+    static String hex32(long v) {
+        return String.format(Locale.US, "%08x", v & 0xffffffffL);
+    }
+
+    static MessageDigest sha256() {
+        try {
+            return MessageDigest.getInstance("SHA-256");
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    static String sha256(byte[] b, int off, int len) {
+        MessageDigest md = sha256();
+        md.update(b, off, len);
+        byte[] d = md.digest();
+        return hex(d, 0, d.length);
+    }
+
+    static int find(byte[] hay, int from, int to, byte[] needle) {
+        outer:
+        for (int i = from; i + needle.length <= to; i++) {
+            if (hay[i] != needle[0]) continue;
+            for (int j = 1; j < needle.length; j++) if (hay[i + j] != needle[j]) continue outer;
+            return i;
+        }
+        return -1;
+    }
+
+    static byte[] ascii(String s) {
+        byte[] b = new byte[s.length()];
+        for (int i = 0; i < b.length; i++) b[i] = (byte) s.charAt(i);
+        return b;
+    }
+
+    static boolean has(byte[] hay, String needle) {
+        return find(hay, 0, hay.length, ascii(needle)) >= 0;
+    }
+
+    /** Printable runs that go on for at least three characters after one of the keys, without repeats. */
+    static List<String> strings(byte[] b, String[] keys, int max) {
+        List<String> out = new ArrayList<String>();
+        for (String k : keys) {
+            byte[] n = ascii(k);
+            int at = 0;
+            while (out.size() < max && (at = find(b, at, b.length, n)) >= 0) {
+                int s = at, e = at + n.length;
+                while (s > 0 && printable(b[s - 1]) && at - s < 48) s--;
+                while (e < b.length && printable(b[e]) && e - at < 96) e++;
+                String str = latin1(b, s, e - s).trim();
+                // a bare key is a format string or a name in the code, not a version
+                if (e - at - n.length >= 3 && !out.contains(str)) out.add(str);
+                at = e;
+            }
+        }
+        return out;
+    }
+
+    /** The printable run that starts at off, at most max long. */
+    static String run(byte[] b, int off, int max) {
+        int e = off;
+        while (e < b.length && e - off < max && printable(b[e])) e++;
+        return latin1(b, off, e - off);
+    }
+
+    private static boolean printable(byte c) {
+        return c >= 0x20 && c < 0x7f;
+    }
+
+    /* ------------------------------------------------------------ CRC */
+
+    private static final int[] CRC = new int[256];
+    static {
+        for (int i = 0; i < 256; i++) {
+            int c = i;
+            for (int k = 0; k < 8; k++) c = (c & 1) != 0 ? (c >>> 1) ^ 0xedb88320 : c >>> 1;
+            CRC[i] = c;
+        }
+    }
+
+    /** CRC-32 as HTC's pgfs code runs it: no inversions, input zero-padded to 4 bytes. */
+    static int crcRaw(byte[] d, int off, int len, int c) {
+        for (int i = 0; i < len; i++) c = CRC[(c ^ d[off + i]) & 0xff] ^ (c >>> 8);
+        for (int i = len; i % 4 != 0; i++) c = CRC[c & 0xff] ^ (c >>> 8);
+        return c;
+    }
+
+    /* ----------------------------------------------------- boot images */
+
+    /** What the first bytes of a partition say it holds. */
+    static final class Image {
+        String kind;        // mbn, sbl, elf32, elf64, android, pgfs, board_info, or null
+        long length = -1;   // bytes the header accounts for, -1 unknown
+        long sigPrefix;     // bytes in front of an Android image
+        String detail = "";
+    }
+
+    static Image classify(byte[] h) {
+        Image im = new Image();
+        if (h == null || h.length < 0x60) return im;
+        if (u32(h, 0) == 0x53464750L) {
+            im.kind = "pgfs";
+        } else if (cstr(h, 0, 16).equals("HTC-BOARD-INFO!@")) {
+            im.kind = "board_info";
+        } else if (h[0] == 0x7f && h[1] == 'E' && h[2] == 'L' && h[3] == 'F' && (h[4] == 1 || h[4] == 2)) {
+            im.kind = h[4] == 1 ? "elf32" : "elf64";
+            im.detail = "machine " + u16(h, 18) + " entry " + (h[4] == 1 ? hex32(u32(h, 24))
+                    : String.format(Locale.US, "%x", u64(h, 24)));
+        } else if (cstr(h, 0, 8).equals("ANDROID!")) {
+            android(h, 0, im);
+        } else if (h.length >= 0x100 + 0x260 && cstr(h, 0x100, 8).equals("ANDROID!")) {
+            android(h, 0x100, im);
+        } else if (u32(h, 0) == 0x844bdcd1L && u32(h, 4) == 0x73d71034L) {
+            long size = u32(h, 0x1c), code = u32(h, 0x20), sig = u32(h, 0x28), cert = u32(h, 0x30);
+            if (size != 0 && size == code + sig + cert) {
+                im.kind = "sbl";
+                im.length = 80 + size;
+                im.detail = "id " + u32(h, 8) + " load " + hex32(u32(h, 0x18)) + " code " + code
+                        + " sig " + sig + " cert " + cert;
+            }
+        } else if (u32(h, 4) == 3) {
+            long size = u32(h, 0x10), code = u32(h, 0x14), sig = u32(h, 0x1c), cert = u32(h, 0x24);
+            if (size != 0 && code != 0 && size == code + sig + cert) {
+                im.kind = "mbn";
+                im.length = 0x28 + size;
+                im.detail = "id " + u32(h, 0) + " load " + hex32(u32(h, 0xc)) + " code " + code
+                        + " sig " + sig + " cert " + cert;
+            }
+        }
+        return im;
+    }
+
+    private static void android(byte[] h, int at, Image im) {
+        long kernel = u32(h, at + 8), ramdisk = u32(h, at + 16), second = u32(h, at + 24);
+        long page = u32(h, at + 36), dt = u32(h, at + 40);
+        if (page < 512 || page > 65536 || (page & (page - 1)) != 0) return;
+        // the word after the page size is a device-tree size on these phones; newer
+        // headers keep a small version number there
+        if (dt < 16) dt = 0;
+        im.kind = "android";
+        im.sigPrefix = at;
+        im.length = page + up(kernel, page) + up(ramdisk, page) + up(second, page) + up(dt, page);
+        im.detail = "kernel " + kernel + " ramdisk " + ramdisk + " second " + second + " dt " + dt
+                + " page " + page + " name \"" + cstr(h, at + 48, 16) + "\" cmdline \"" + cstr(h, at + 64, 512) + "\"";
+    }
+
+    private static long up(long n, long page) {
+        return (n + page - 1) / page * page;
+    }
+
+    /** End of the last segment of an ELF, from its complete program header table. */
+    static long elfEnd(byte[] b) {
+        boolean w = b[4] == 2;
+        long phoff = w ? u64(b, 0x20) : u32(b, 0x1c);
+        int entsize = u16(b, w ? 0x36 : 0x2a), num = u16(b, w ? 0x38 : 0x2c);
+        if (num == 0 || num > 64 || phoff + (long) num * entsize > b.length) return -1;
+        long end = 0;
+        for (int i = 0; i < num; i++) {
+            int p = (int) phoff + i * entsize;
+            long off = w ? u64(b, p + 8) : u32(b, p + 4);
+            long filesz = w ? u64(b, p + 32) : u32(b, p + 16);
+            end = Math.max(end, off + filesz);
+        }
+        return end;
+    }
+
+    /* ------------------------------------------------- kernel modules */
+
+    static final class Module {
+        String vermagic;
+        String layoutCrc;
+        long thisModule = -1;
+    }
+
+    static Module module(byte[] b) {
+        Module m = new Module();
+        if (b.length < 0x40 || b[0] != 0x7f || b[1] != 'E') return m;
+        boolean w = b[4] == 2;
+        int v = find(b, 0, b.length, ascii("vermagic="));
+        if (v >= 0) m.vermagic = cstr(b, v + 9, 200).trim();
+        // __versions: { unsigned long crc; char name[] }, the name zero-filled;
+        // the symbol table has the same string with other strings around it
+        byte[] ml = ascii("module_layout\0");
+        int back = w ? 8 : 4;
+        for (int l = find(b, back, b.length, ml); l >= 0; l = find(b, l + 1, b.length, ml)) {
+            int z = l + ml.length;
+            while (z < b.length && z < l + 40 && b[z] == 0) z++;
+            if (z == l + 40) {
+                m.layoutCrc = "0x" + hex32(u32(b, l - back));
+                break;
+            }
+        }
+        try {
+            long shoff = w ? u64(b, 0x28) : u32(b, 0x20);
+            int entsize = u16(b, w ? 0x3a : 0x2e), num = u16(b, w ? 0x3c : 0x30), strndx = u16(b, w ? 0x3e : 0x32);
+            if (shoff + (long) num * entsize <= b.length && strndx < num) {
+                int s = (int) shoff + strndx * entsize;
+                long stroff = w ? u64(b, s + 0x18) : u32(b, s + 0x10);
+                for (int i = 0; i < num; i++) {
+                    int p = (int) shoff + i * entsize;
+                    String name = cstr(b, (int) (stroff + u32(b, p)), 40);
+                    if (name.equals(".gnu.linkonce.this_module"))
+                        m.thisModule = w ? u64(b, p + 0x20) : u32(b, p + 0x14);
+                }
+            }
+        } catch (RuntimeException e) {
+            // a truncated or odd module: the two strings above are still good
+        }
+        return m;
+    }
+
+    /* ---------------------------------------------------------- eMMC */
+
+    /** debugfs prints EXT_CSD as 1024 hex digits. */
+    static byte[] extCsd(String hex) {
+        if (hex == null) return null;
+        hex = hex.trim();
+        if (hex.length() < 1024) return null;
+        byte[] b = new byte[512];
+        try {
+            for (int i = 0; i < 512; i++) b[i] = (byte) Integer.parseInt(hex.substring(2 * i, 2 * i + 2), 16);
+        } catch (NumberFormatException e) {
+            return null;
+        }
+        return b;
+    }
+}

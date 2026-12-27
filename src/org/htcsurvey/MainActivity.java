@@ -11,6 +11,7 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -18,15 +19,7 @@ import android.widget.Toast;
 
 import java.io.File;
 
-/**
- * Minimal single-screen UI for the read-only Device Survey.
- *
- * Buttons:
- *   - "Generate report": runs the read-only survey on a background thread and
- *     streams a log to the screen.
- *   - "Share report": opens the standard Android share sheet (ACTION_SEND) so
- *     the user can send the generated .txt themselves. The app never uploads.
- */
+/** One screen: make the report, then hand it to the share sheet. The app sends nothing itself. */
 public class MainActivity extends Activity {
 
     private static final int REQ_WRITE = 101;
@@ -36,6 +29,9 @@ public class MainActivity extends Activity {
     private ScrollView scroller;
     private Button genBtn;
     private Button shareBtn;
+    private CheckBox rootBox;
+    private CheckBox redactBox;
+    private CheckBox rawBox;
 
     private volatile File reportFile;
     private volatile boolean running;
@@ -56,13 +52,20 @@ public class MainActivity extends Activity {
         root.addView(title);
 
         TextView blurb = new TextView(this);
-        blurb.setText("Collects model, firmware, flash layout and hexdumps of small "
-                + "security/config partitions into one text report. Read-only: it never "
-                + "changes the device. The report contains device identifiers - review it "
-                + "before sharing.");
+        blurb.setText("Describes this phone in one text file: model, firmware, kernel, flash "
+                + "layout, eMMC, power supplies, and the versions and checksums of its boot "
+                + "chain. It only reads; nothing on the phone is changed. Look through the "
+                + "file before you send it to anyone.");
         blurb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         blurb.setPadding(0, dp(6), 0, dp(10));
         root.addView(blurb);
+
+        rootBox = box("Use root if the phone has it (reading only)", true);
+        root.addView(rootBox);
+        redactBox = box("Leave out serial numbers, IMEI-like numbers and MAC addresses", true);
+        root.addView(redactBox);
+        rawBox = box("Add the first 512 bytes of partitions the app does not recognise", false);
+        root.addView(rawBox);
 
         genBtn = new Button(this);
         genBtn.setText("Generate report");
@@ -98,6 +101,14 @@ public class MainActivity extends Activity {
         setContentView(root);
     }
 
+    private CheckBox box(String text, boolean on) {
+        CheckBox c = new CheckBox(this);
+        c.setText(text);
+        c.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        c.setChecked(on);
+        return c;
+    }
+
     private int dp(int v) {
         return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v,
                 getResources().getDisplayMetrics());
@@ -105,9 +116,7 @@ public class MainActivity extends Activity {
 
     private void onGenerate() {
         if (running) return;
-        // On API 23+ request the storage permission so we can write to
-        // /sdcard/Download. If denied we still run and fall back to the app's
-        // own external directory (which needs no permission).
+        // denied is fine: the report then goes to the app's own folder
         if (Build.VERSION.SDK_INT >= 23) {
             if (checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
                     != PackageManager.PERMISSION_GRANTED) {
@@ -124,7 +133,6 @@ public class MainActivity extends Activity {
     public void onRequestPermissionsResult(int requestCode, String[] permissions,
                                            int[] grantResults) {
         if (requestCode == REQ_WRITE) {
-            // Proceed either way; a denied permission just changes the output path.
             startSurvey();
         }
     }
@@ -136,6 +144,7 @@ public class MainActivity extends Activity {
         reportFile = null;
         logView.setText("");
         appendLog("Starting survey...");
+        final boolean useRoot = rootBox.isChecked(), redact = redactBox.isChecked(), raw = rawBox.isChecked();
 
         new Thread(new Runnable() {
             public void run() {
@@ -147,6 +156,9 @@ public class MainActivity extends Activity {
                             new SurveyRunner.Logger() {
                                 public void log(String line) { appendLog(line); }
                             });
+                    runner.useRoot = useRoot;
+                    runner.redact = redact;
+                    runner.raw = raw;
                     result = runner.run();
                 } catch (Throwable t) {
                     error = String.valueOf(t);
@@ -188,8 +200,7 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "No report to share yet.", Toast.LENGTH_SHORT).show();
             return;
         }
-        // targetSdk is 23, so a file:// Uri is acceptable here (no FileProvider
-        // needed). The user picks the destination app themselves.
+        // file:// is allowed because targetSdk is 23
         Intent intent = new Intent(Intent.ACTION_SEND);
         intent.setType("text/plain");
         intent.putExtra(Intent.EXTRA_SUBJECT, "Device survey: " + Build.MODEL);
