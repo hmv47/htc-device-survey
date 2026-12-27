@@ -1,19 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-  HTC Device Survey - a READ-ONLY device information collector.
-  See README.md. This app only reads device information and writes a single
-  plain-text report to shared storage. It never modifies the device.
--->
+<!-- Read-only device survey; see README.md. The one file it writes is its report. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="org.htcsurvey"
-    android:versionCode="2"
-    android:versionName="1.1">
+    android:versionCode="3"
+    android:versionName="2.0">
 
     <uses-sdk
-        android:minSdkVersion="16"
+        android:minSdkVersion="9"
         android:targetSdkVersion="23" />
 
-    <!-- Needed only to write the single .txt report into shared storage. -->
+    <!-- only to save the report in Download -->
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
 
