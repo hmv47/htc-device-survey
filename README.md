@@ -144,11 +144,12 @@ a JDK.
 ```sh
 SDK=/path/to/android-sdk KS=/path/to/keystore ./build.sh    # build/device-survey.apk
 test/run.sh                                                 # needs a JDK and python3, no phone
+SDK=/path/to/android-sdk test/apk.sh build/device-survey.apk    # signature and contents of the APK
 ```
 
 An update installs over an older version only when it is signed with the same
 key. Without `KS`, `build.sh` makes a keystore beside itself and keeps it; no
-keystore is committed.
+keystore is committed. `KS=none` builds without signing.
 
 `test/run.sh` checks the readers against plain file reads, then makes a
 made-up phone as a file tree ([`test/mkroot.py`](test/mkroot.py)), runs the
@@ -156,6 +157,39 @@ survey on it four ways and checks every section, including that the made-up
 serial number, IMEI and MAC address are nowhere in the report.
 
 `minSdkVersion 9` (Android 2.3), `targetSdkVersion 23`.
+
+Every push to `main` and every pull request is built and tested by
+[`test.yml`](.gitea/workflows/test.yml), without the release key.
+
+## Releases
+
+[`release.yml`](.gitea/workflows/release.yml) makes a release from a version
+tag. For the next one:
+
+1. In `AndroidManifest.xml` set the new `versionName` and raise `versionCode`.
+2. Commit, push, and wait until the `test` workflow is green.
+3. Tag it with `v` and the `versionName`. The message becomes the notes (lines
+   that start with `#` are dropped):
+
+   ```sh
+   git tag -a v2.1 -F notes.txt
+   git push origin v2.1
+   ```
+
+The job builds and tests the app, signs it, checks it and publishes
+`device-survey.apk` with its SHA-256. There is no release when the tag and the
+`versionName` differ, when the `versionCode` is not higher than in every older
+release, when the certificate is another one, or when the APK holds anything
+but this app. A published file is never replaced: a fix gets a new version.
+
+The release key is in two secrets of this repository, `SIGNING_KEYSTORE_B64`
+(the keystore in base64) and `SIGNING_PASSWORD`. Only the signing step for a
+tag uses them. Secrets cannot be read back; the original is with the owner.
+SHA-256 of the certificate:
+
+```
+2484a34d168b6956bd0f2490740df8a47e4df4cb1a3a01756ad067a9e4e62799
+```
 
 ## License
 

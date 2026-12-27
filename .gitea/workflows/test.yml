@@ -1,0 +1,40 @@
+# Builds the app and runs the tests. No signing key here: build.sh makes its own
+# throwaway key. Releases are made by release.yml.
+name: test
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  test:
+    runs-on: haroldas-build
+    timeout-minutes: 20
+    env:
+      SDK: /opt/android-sdk
+    steps:
+      - name: checkout
+        env:
+          TOKEN: ${{ gitea.token }}
+        run: |
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader
+          export GIT_CONFIG_VALUE_0="Authorization: Basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          git init -q .
+          git fetch -q --depth 1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
+          git log -1 --format='%H %s'
+      - name: Java and the Android SDK
+        run: .gitea/setup.sh "$SDK"
+      - name: tests
+        run: test/run.sh
+      - name: build
+        run: ./build.sh
+      - name: check the APK
+        run: test/apk.sh build/device-survey.apk

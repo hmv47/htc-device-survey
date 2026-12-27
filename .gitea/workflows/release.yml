@@ -1,0 +1,65 @@
+# A version tag builds, tests, signs and checks the app and puts it into a
+# release. The message of the tag becomes the notes. See "Releases" in README.md.
+name: release
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  code: read
+  releases: write
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  release:
+    runs-on: haroldas-build
+    timeout-minutes: 20
+    env:
+      SDK: /opt/android-sdk
+      # SHA-256 of the certificate of the release key. It never changes: a phone
+      # takes an update only when it is signed with the same key.
+      CERT_SHA256: 2484a34d168b6956bd0f2490740df8a47e4df4cb1a3a01756ad067a9e4e62799
+    steps:
+      - name: checkout
+        env:
+          TOKEN: ${{ gitea.token }}
+        run: |
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader
+          export GIT_CONFIG_VALUE_0="Authorization: Basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          git init -q .
+          git fetch -q --depth 1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_REF:$GITHUB_REF"
+          git checkout -q "$GITHUB_REF"
+          git log -1 --format='%H %s'
+      - name: Java and the Android SDK
+        run: .gitea/setup.sh "$SDK"
+      - name: tests
+        run: test/run.sh
+      - name: build, not signed
+        run: KS=none ./build.sh
+      - name: compare the version with the tag and the older releases
+        env:
+          TOKEN: ${{ gitea.token }}
+        run: .gitea/release.sh check build/app-unsigned.apk
+      # The only step that sees the key.
+      - name: sign
+        env:
+          KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
+          PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+        run: |
+          ks=$(mktemp)    # mode 600
+          trap 'rm -f "$ks"' EXIT
+          printf %s "$KEYSTORE_B64" | base64 -d > "$ks"
+          unset KEYSTORE_B64
+          "$SDK/build-tools/34.0.0/apksigner" sign \
+              --ks "$ks" --ks-type PKCS12 --ks-key-alias device-survey --ks-pass env:PASSWORD \
+              --v1-signing-enabled true --v2-signing-enabled true --v4-signing-enabled false \
+              --out build/device-survey.apk build/app-unsigned.apk
+      - name: check the signed APK
+        run: test/apk.sh build/device-survey.apk "$CERT_SHA256"
+      - name: make the release
+        env:
+          TOKEN: ${{ gitea.token }}
+        run: .gitea/release.sh publish build/device-survey.apk

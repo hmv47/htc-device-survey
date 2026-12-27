@@ -3,6 +3,7 @@
 # Command-line build: aapt2 link -> javac -> d8 -> zipalign -> apksigner.
 # Needs an Android SDK with platforms;android-23 and build-tools;34.0.0, and a JDK.
 #   SDK=/path/to/sdk KS=/path/to/release.keystore ./build.sh
+# KS=none stops before signing and leaves build/app-unsigned.apk.
 # An update installs over an older version only when signed with the same key.
 #
 set -euo pipefail
@@ -45,6 +46,10 @@ cp "$OUT/base.apk" "$OUT/app-unaligned.apk"
 echo "[5/6] zipalign"
 "$BT/zipalign" -f 4 "$OUT/app-unaligned.apk" "$OUT/app-unsigned.apk"
 
+if [ "$KS" = none ]; then
+    echo "[6/6] not signed: $OUT/app-unsigned.apk"
+    exit 0
+fi
 echo "[6/6] sign"
 if [ ! -f "$KS" ]; then
     echo "no keystore at $KS: making a new one (this APK will not install over other builds)"
