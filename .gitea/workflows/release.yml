@@ -15,7 +15,7 @@ defaults:
 
 jobs:
   release:
-    runs-on: haroldas-build
+    runs-on: haroldas-xlarge
     timeout-minutes: 20
     env:
       SDK: /opt/android-sdk
