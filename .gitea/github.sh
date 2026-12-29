@@ -38,7 +38,13 @@ hub -D "$w/head" -o /dev/null "$there" || {
     echo "GitHub refuses the token. Is it expired? Make a new one, see Releases in README.md."
     exit 1
 }
-sed -n 's/^github-authentication-token-expiration: /the GitHub token is valid until /Ip' "$w/head"
+# what kind of token it is, without showing it
+until=$(sed -n 's/^github-authentication-token-expiration: *//Ip' "$w/head" | tr -d '\r')
+echo "the GitHub token is valid until: ${until:-GitHub names no end}"
+case $GH_TOKEN in
+github_pat_*) echo "it is a fine-grained token" ;;
+*) echo "it is not a fine-grained token and may be able to do more than this needs" ;;
+esac
 
 tea "$here/releases/tags/$tag" > "$w/release"
 jq -r '.assets[] | .name + " " + .browser_download_url' "$w/release" > "$w/list"
