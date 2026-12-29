@@ -8,6 +8,10 @@ on:
       tag:
         description: Tag of the release, such as v2.1
         required: true
+      test:
+        description: Only try it out with a draft, for a new token
+        type: boolean
+        default: false
 
 permissions:
   code: read
@@ -37,4 +41,5 @@ jobs:
           GH_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
           GH_REPO: hmv47/htc-device-survey
           TAG: ${{ inputs.tag }}
+          TEST: ${{ inputs.test }}
         run: .gitea/github.sh "$TAG"

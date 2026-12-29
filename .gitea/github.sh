@@ -3,6 +3,7 @@
 # The push mirror brings the commits and the tag there, this brings the files.
 # The workflows set TOKEN (the token of the job), GH_TOKEN (the secret
 # GH_RELEASE_TOKEN) and GH_REPO. A release that is there is only compared.
+# TEST=true tries it all out on a draft that nobody sees, and deletes it.
 set -euo pipefail
 tag=$1
 [[ $tag =~ ^v[0-9][0-9.]*$ ]] || { echo "not a version tag: $tag"; exit 1; }
@@ -57,6 +58,7 @@ done
 [ "$have" = "$want" ] || { echo "the tag $tag is ${have:-missing} on GitHub and $want here: look at the push mirror"; exit 1; }
 
 code=$(hub -o "$w/there" -w '%{http_code}' "$there/releases/tags/$tag" 2>/dev/null) || true
+if [ "${TEST:-}" = true ] && [ "$code" = 200 ]; then code=404; fi
 case $code in
 200)
     compare "$w/there"
@@ -74,6 +76,12 @@ case $code in
     done
     hub "$there/releases/$draft" > "$w/there"
     compare "$w/there"
+    if [ "${TEST:-}" = true ]; then
+        hub -X DELETE "$there/releases/$draft"
+        draft=
+        echo "test passed, the draft is deleted"
+        exit 0
+    fi
     hub -o /dev/null -X PATCH -H 'Content-Type: application/json' --data '{"draft": false, "make_latest": "legacy"}' "$there/releases/$draft"
     draft=
     echo "copied to GitHub: https://github.com/$GH_REPO/releases/tag/$tag"
