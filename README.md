@@ -196,7 +196,8 @@ the secret `GH_RELEASE_TOKEN`: a fine-grained GitHub token for this one
 repository with the permission Contents, read and write. Without the secret the
 step is skipped. When the token has expired the step fails, but the release in the
 Gitea is made: put a new token into the secret and run
-[`github.yml`](.gitea/workflows/github.yml) with the tag.
+[`github.yml`](.gitea/workflows/github.yml) with the tag. Its box `test` tries the
+token out with a hidden draft and changes nothing.
 
 The release key is in two secrets of this repository, `SIGNING_KEYSTORE_B64`
 (the keystore in base64) and `SIGNING_PASSWORD`. Only the signing step for a
