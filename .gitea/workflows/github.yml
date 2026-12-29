@@ -1,0 +1,40 @@
+# Copies an existing release to GitHub, for example after the token there was
+# renewed: Actions, github.yml, Run workflow, with the tag. release.yml does the
+# same for every new release.
+name: github
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag of the release, such as v2.1
+        required: true
+
+permissions:
+  code: read
+  releases: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  github:
+    runs-on: haroldas-tiny
+    timeout-minutes: 20
+    steps:
+      - name: checkout
+        env:
+          TOKEN: ${{ gitea.token }}
+        run: |
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader
+          export GIT_CONFIG_VALUE_0="Authorization: Basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          git init -q .
+          git fetch -q --depth 1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
+      - name: copy the release to GitHub
+        env:
+          TOKEN: ${{ gitea.token }}
+          GH_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
+          GH_REPO: hmv47/htc-device-survey
+          TAG: ${{ inputs.tag }}
+        run: .gitea/github.sh "$TAG"

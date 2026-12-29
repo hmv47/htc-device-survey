@@ -63,3 +63,11 @@ jobs:
         env:
           TOKEN: ${{ gitea.token }}
         run: .gitea/release.sh publish build/device-survey.apk
+      # Without the secret this only says so. If it fails, the release here is
+      # already made; github.yml can repeat it.
+      - name: copy the release to GitHub
+        env:
+          TOKEN: ${{ gitea.token }}
+          GH_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
+          GH_REPO: hmv47/htc-device-survey
+        run: .gitea/github.sh "$GITHUB_REF_NAME"

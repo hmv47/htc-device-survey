@@ -191,6 +191,13 @@ The job builds and tests the app, signs it, checks it and publishes
 release, when the certificate is another one, or when the APK holds anything
 but this app. A published file is never replaced: a fix gets a new version.
 
+The same release then goes to GitHub, with the same notes and files. This needs
+the secret `GH_RELEASE_TOKEN`: a fine-grained GitHub token for this one
+repository with the permission Contents, read and write. Without the secret the
+step is skipped. When the token has expired the step fails, but the release in the
+Gitea is made: put a new token into the secret and run
+[`github.yml`](.gitea/workflows/github.yml) with the tag.
+
 The release key is in two secrets of this repository, `SIGNING_KEYSTORE_B64`
 (the keystore in base64) and `SIGNING_PASSWORD`. Only the signing step for a
 tag uses them. Secrets cannot be read back; the original is with the owner.
