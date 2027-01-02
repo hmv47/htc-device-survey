@@ -3,6 +3,7 @@ package org.htcsurvey;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Random;
 import java.util.zip.CRC32;
@@ -68,6 +69,19 @@ public final class HostTest {
         c.update(data, 0, 4096);
         ok((Formats.crcRaw(data, 0, 4096, 0xffffffff) ^ 0xffffffff) == (int) c.getValue(), "crc");
         ok(Formats.classify(new byte[4096]).kind == null && Formats.classify(null).kind == null, "classify blank");
+
+        // what the HTC 10 Lifestyle's card reads, and the bit that switches power-on protection off
+        ok(Formats.userWp(0x10).equals("0x10 US_PERM_WP_DIS") && Formats.userWp(0x09).equals("0x09 US_PWR_WP_EN US_PWR_WP_DIS")
+                && Formats.userWp(0).equals("0x00") && Formats.bootWp(0x41).equals("0x41 B_PWR_WP_EN B_PWR_WP_DIS"), "write-protection bits");
+        ok(Survey.codename("HTC", "htc_himauhl").equals("himauhl") && Survey.codename("htc", "HTC_M8WHL").equals("m8whl")
+                && Survey.codename("HTC", "shooteru").equals("shooteru") && Survey.codename("HTC", "htc_m8qlul").equals("m8qlul")
+                && Survey.codename("samsung", "a3ulte").equals("a3ulte") && Survey.codename("", "").equals(""), "codename");
+        HashSet<String> seen = new HashSet<String>();
+        boolean form = true;
+        for (String[] k : Survey.KNOWN) form &= k.length == 2 && k[0].matches("[0-9a-f]{64}") && k[1].startsWith("tz of ") && seen.add(k[0]) && seen.add(k[1]);
+        for (String k : Survey.SYMBOLS) form &= k.matches("\\w+") && seen.add(k);
+        for (String k : Survey.FEATURES) form &= seen.add(k);
+        ok(form, "lists: well formed, nothing twice");
 
         Redactor r = new Redactor(true);
         r.learn("ABC123SERIAL");

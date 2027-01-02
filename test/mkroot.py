@@ -64,7 +64,7 @@ for i, (name, first, blocks) in enumerate(items):
     pg[base + first * 0x400:base + first * 0x400 + len(data)] = data
 parts[2] = (None, bytes(pg))
 
-body = b"\0" * 64 + b"hTCVer1.430.24.15\0" + b"\0" * 9 + b"emmc_wp_magic\0simlock_magic\0" + os.urandom(3000)
+body = b"\0" * 64 + b"hTCVer1.430.24.15\0" + b"\0" * 9 + b"emmc_wp_magic\0simlock_magic\0 ro.di=\0" + b"ISLMMLSI" + os.urandom(3000)
 body += b"\0" * (-len(body) % 4)
 tz = struct.pack("<10I", 0x19, 3, 0, 0x2a000000, len(body) + 0x120, len(body), 0x2a000000 + len(body), 0x100,
                  0x2a000000 + len(body) + 0x100, 0x20) + body + b"S" * 0x100 + b"C" * 0x20
@@ -128,8 +128,10 @@ link("/dev/block/platform/msm_sdcc.1/by-name/sbl1", "../../../mmcblk0p1")
 
 # --- eMMC and its supply --------------------------------------------------
 card = "/sys/devices/msm_sdcc.1/mmc_host/mmc0/mmc0:0001/"
+# ERASE_GRP_SIZE, ERASE_GRP_MULT, WP_GRP_SIZE, WP_GRP_ENABLE, WRITE_BL_LEN, TMP_WRITE_PROTECT
+csd = 0xd0 << 120 | 31 << 42 | 15 << 37 | 7 << 32 | 1 << 31 | 9 << 22 | 1 << 12
 for k, v in (("name", "MBG4GA"), ("manfid", "0x000015"), ("oemid", "0x0100"), ("date", "09/2013"),
-             ("fwrev", "0x0"), ("hwrev", "0x0"), ("type", "MMC"), ("serial", "0xdeadbeef"), ("cid", "15010044454144")):
+             ("fwrev", "0x0"), ("hwrev", "0x0"), ("csd", "%032x" % csd), ("type", "MMC"), ("serial", "0xdeadbeef"), ("cid", "15010044454144")):
     put(card + k, v + "\n")
 put("/sys/block/mmcblk0/size", "61071360\n")
 link("/sys/block/mmcblk0/device", "../../devices/msm_sdcc.1/mmc_host/mmc0/mmc0:0001")
@@ -143,6 +145,7 @@ put("/sys/devices/msm_sdcc.1/uevent", "DRIVER=msm_sdcc\nMODALIAS=platform:msm_sd
 ext = bytearray(512)
 ext[192], ext[171], ext[173], ext[162], ext[175], ext[179], ext[221], ext[224] = 6, 0x01, 0, 1, 1, 0, 16, 1
 ext[196], ext[504] = 0x17, 1
+ext[59], ext[174], ext[160], ext[223], ext[254:262] = 1, 5, 7, 2, bytes(range(1, 9))
 struct.pack_into("<I", ext, 212, 61071360)
 # 3.4 kernels print the last byte first
 put("/sys/kernel/debug/mmc0/mmc0:0001/ext_csd", (ext[::-1] if stale else ext).hex() + "\n")
@@ -163,8 +166,10 @@ for n, (name, consumer) in enumerate((("8921_l5", "msm_sdcc.1-sdc_vdd"), ("8921_
 # --- kernel, processes, files ---------------------------------------------
 put("/proc/version", "Linux version 3.4.10-gfake (builder@host) (gcc version 4.7 (GCC) ) #1 SMP PREEMPT Thu Jan 1 00:00:00 UTC 2015\n")
 put("/proc/cmdline", "console=none androidboot.serialno=%s androidboot.mid=0PXX10000 imei=%s androidboot.bootloader=1.00.0000\n" % (SERIAL, IMEI))
-put("/proc/kallsyms", "c0001000 T scm_call\nc0002000 T secure_access_item\nc0003000 t mmc_reinit_card\nc0004000 T printk\n")
+put("/proc/kallsyms", "c0001000 T scm_call\nc0002000 T secure_access_item\nc0003000 t mmc_reinit_card\nc0004000 T printk\nc0005000 T msm_restart\n")
 put("/proc/sys/kernel/modules_disabled", "0\n")
+put("/sys/module/scm_htc/parameters/security_level", "VALUE-NOT-READ\n")
+put("/sys/module/scm_htc/parameters/security_wp_magic", "VALUE-NOT-READ\n")
 put("/proc/sys/kernel/kptr_restrict", "2\n")
 put("/proc/cpuinfo", "Processor\t: ARMv7 Processor rev 0 (v7l)\nHardware\t: fake\nSerial\t\t: 0000%s\n" % SERIAL)
 put("/proc/meminfo", "MemTotal:        1893708 kB\n")
@@ -214,6 +219,7 @@ put("/system/build.prop", "\n".join((
 put("/proc/last_kmsg", "\n".join((
     "[HBOOT] EMMC_WP_MAGIC_2 type:7E", "[HBOOT] read_simlock_password 87654321 secure_flag",
     "[HBOOT] secure_flag 3", "[HBOOT] write protect on, serial " + SERIAL, "<6>[ 0.0] unrelated line",
-    "[HBOOT] Boot/Recovery signature checking...")) + "\n")
+    "[HBOOT] keycard exist, reboot & unprotect emmc", "[HBOOT] keycard exist 11112222, unprotect emmc, key 33334444",
+    "<0>[ 9.0] Restarting by watchdog", "[HBOOT] Boot/Recovery signature checking...")) + "\n")
 
 json.dump(expect, open(root.rstrip("/") + ".expect.json", "w"))

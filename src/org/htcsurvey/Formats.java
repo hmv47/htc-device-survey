@@ -269,6 +269,37 @@ final class Formats {
         return extCsdSane(r) ? r : b;
     }
 
+    /**
+     * USER_WP, byte 171. Bits 2 and 3 are the two that make HTC's bootloader give up
+     * with "Power on protection is disabled".
+     */
+    static String userWp(int v) {
+        return String.format(Locale.US, "0x%02x", v) + ((v & 1) != 0 ? " US_PWR_WP_EN" : "")
+                + ((v & 4) != 0 ? " US_PERM_WP_EN" : "") + ((v & 8) != 0 ? " US_PWR_WP_DIS" : "")
+                + ((v & 0x10) != 0 ? " US_PERM_WP_DIS" : "") + ((v & 0x40) != 0 ? " CD_PERM_WP_DIS" : "")
+                + ((v & 0x80) != 0 ? " PERM_PSWD_DIS" : "");
+    }
+
+    /** BOOT_WP, byte 173: the same idea for the boot partitions, with other bits. */
+    static String bootWp(int v) {
+        return String.format(Locale.US, "0x%02x", v) + ((v & 1) != 0 ? " B_PWR_WP_EN" : "")
+                + ((v & 4) != 0 ? " B_PERM_WP_EN" : "") + ((v & 0x10) != 0 ? " B_PERM_WP_DIS" : "")
+                + ((v & 0x40) != 0 ? " B_PWR_WP_DIS" : "");
+    }
+
+    /** A field of the card's CSD register, which sysfs prints as 32 hex digits, bit 127 first. */
+    static int csdBits(String csd, int low, int count) {
+        int v = 0;
+        for (int b = low + count - 1; b >= low; b--)
+            v = v << 1 | Character.digit(csd.charAt(31 - b / 4), 16) >> (b % 4) & 1;
+        return v;
+    }
+
+    /** ERASE_GRP_SIZE and ERASE_GRP_MULT count write blocks. */
+    static long csdEraseGroup(String csd) {
+        return (csdBits(csd, 42, 5) + 1L) * (csdBits(csd, 37, 5) + 1) << csdBits(csd, 22, 4);
+    }
+
     /** A revision, a card type, a size, and the standard command set in S_CMD_SET. */
     static boolean extCsdSane(byte[] b) {
         return (b[192] & 0xff) <= 9 && b[196] != 0 && u32(b, 212) != 0 && (b[504] & 1) != 0;

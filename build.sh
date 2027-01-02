@@ -8,7 +8,7 @@
 #
 set -euo pipefail
 
-SDK="${SDK:-/root/htc/tools/sdk}"
+SDK="${SDK:-${ANDROID_HOME:?set SDK to the Android SDK}}"
 BT="$SDK/build-tools/34.0.0"
 PLATFORM="$SDK/platforms/android-23/android.jar"
 

@@ -11,10 +11,10 @@ boot-chain partitions and the kernel's debug files. Without root it still
 writes a report from everything an app may read and marks the rest
 `unreadable`.
 
-Version 2.1 has been run against file copies and firmware images of six HTC
-models and on one phone, a Verizon One M8 on Android 4.4.4 (from adb, with
-and without root). That run found three faults, fixed since; if a report
-looks wrong, that is worth telling.
+It has been run against file copies and firmware images of six HTC models
+and, as version 2.1, on two phones from adb: a Verizon One M8 on Android 4.4.4
+(with and without root) and an EVO 3D on 4.0.3 (without root). What is new in
+2.2 was tested without a phone. If a report looks wrong, that is worth telling.
 
 ## It only reads
 
@@ -49,15 +49,15 @@ sent to the shell only when it is made of letters, digits and `_.:/@+,=-`.
 
 | Section | Content |
 | --- | --- |
-| `[summary]` | model, MID, CID, firmware, Android, bootloader, kernel, eMMC, security state |
+| `[summary]` | model, codename, MID, CID, firmware, Android, bootloader, kernel, eMMC, security state |
 | `[device]`, `[props]` | build properties (`ro.*`, `init.svc.*`, a few more prefixes), SoC id |
-| `[kernel]` | version, command line, a few sysctls, and which of about 60 kernel symbols exist (names only) |
+| `[kernel]` | version, command line, a few sysctls, which of about 70 kernel symbols exist and which parameters HTC's TrustZone driver has (names only) |
 | `[selinux]` | enforcing or not, policy version |
 | `[processes]` | `system_server`, zygote and init with their capabilities and SELinux context; the daemons that run as root |
 | `[files]` | mode, owner, size and SHA-256 of about 20 system programs (`app_process`, `run-as`, `dumpstate`, ...) |
 | `[modules]` | the stock kernel modules: version string, `module_layout` checksum, size of the module structure |
 | `[partitions]` | every partition with its name, start, size and what its first bytes show it to be |
-| `[emmc]` | card model, maker, date, firmware revision; the controller and its driver; write-protection and size fields of EXT_CSD |
+| `[emmc]` | card model, maker, date, firmware revision; the controller and its driver; write-protection, erase and size fields of CSD and EXT_CSD |
 | `[regulators]` | every regulator, and which ones supply the eMMC |
 | `[images]` | for each boot-chain image (sbl, tz, rpm, hboot/aboot, ...): size, SHA-256, version strings, and which of a list of message strings it contains. For `boot` and `recovery`: header, SHA-256, where HTC's signature sits. For the HTC settings partition: its directory, the S-ON/S-OFF word, the lock word and whether its checksum is right |
 | `[bootlog]` | lines of the previous start's log that mention write protection, the security flag or signature checking |
@@ -76,7 +76,8 @@ another of the same model on the same firmware, apart from its security state
   the value of any property or boot parameter whose name says serial, IMEI,
   MEID, IMSI, ICCID, MAC, address or barcode. So are runs of 14 to 20 digits
   and MAC addresses in any text.
-- The eMMC's own serial number and CID register are not read.
+- The eMMC's own serial number and CID register are not read. The CSD register
+  is; it describes the card model and holds no serial number.
 - Of the HTC settings partition the report shows the directory and the first
   eight bytes of the `security` item (the rest of that item is read only to
   check its checksum). The SIM-lock items are not opened.
@@ -126,8 +127,8 @@ mkdir -p /data/local/tmp/sv/dalvik-cache
 ANDROID_DATA=/data/local/tmp/sv CLASSPATH=/data/local/tmp/device-survey.apk app_process /system/bin org.htcsurvey.Cli --out /data/local/tmp/survey.txt
 ```
 
-Run this way on Android 4.4.4 (a Verizon One M8, with and without its `su`);
-nothing older was tried.
+Run this way on Android 4.4.4 (a Verizon One M8, with and without its `su`)
+and on 4.0.3 (an EVO 3D); nothing older was tried.
 
 ## For whoever reads the reports
 

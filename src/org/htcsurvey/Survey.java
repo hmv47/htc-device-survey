@@ -27,7 +27,7 @@ final class Survey {
         String root = "none";
     }
 
-    static final String VERSION = "2.1";
+    static final String VERSION = "2.2";
 
     static final class Part {
         String dev, name, nameFrom;
@@ -42,8 +42,10 @@ final class Survey {
     }
 
     /** Images already read by the research this app serves, by sha256 of the image. */
-    private static final String[][] KNOWN = {
+    static final String[][] KNOWN = {
         { "1febad7184c0e9d97ea805642828a25620cd553a90afabe2bd487e5a4700e4f7", "tz of One M7 7.19.401.51" },
+        { "bb592feb6beaec4b19234cbec0f9b8947fb67262a40d1cfdeb4e68f0e3b1f701", "tz of One M7 4.19.401.9" },
+        { "a31747d84de9bd21b0f427d115f6c3dde219ed562c0feeb1527d73348562b4d0", "tz of One M7 1.20.401.1" },
         { "545e49aaea1619628d23cf2125fa8e3d050d014e68c9a4f51f832cffd4ed2f22", "tz of One M8 3.28.401.9" },
         { "335504a021db91945c88977df1fa25f5ef3516133285026048a61a4b4bf568a0", "tz of One M8 4.16.401.13" },
         { "a2d05366357f8ac4093d2a75b8139e8701548696325c63812b0f6b580b01c6b5", "tz of Desire 610 1.31.401.4" },
@@ -74,7 +76,7 @@ final class Survey {
         { "baseband", "gsm.version.baseband", "ro.baseband", "ro.boot.baseband" },
         { "bootmode", "ro.bootmode", "ro.boot.mode" }, { "secure", "ro.secure" },
         { "debuggable", "ro.debuggable" }, { "adb_secure", "ro.adb.secure" }, { "zygote", "ro.zygote" },
-        { "lock_state", "ro.lb", "ro.boot.bl_state", "ro.boot.unlock", "ro.boot.flash.locked" },
+        { "lock_state", "ro.lb", "ro.boot.lb", "ro.boot.lockstate", "ro.boot.bl_state", "ro.boot.unlock", "ro.boot.flash.locked" },
         { "secure_flag", "ro.sf", "ro.boot.secure_boot" },
         { "verified_boot", "ro.boot.verifiedbootstate" }, { "selinux", "ro.boot.selinux", "ro.build.selinux" },
         { "crypto", "ro.crypto.state" },
@@ -84,10 +86,14 @@ final class Survey {
     private static final String[] BOOTLOG_KEEP = {
         "wp_magic", "WP_MAGIC", "write protect", "write_protect", "emmc_protect", "secure_flag", "security_level",
         "signature checking", "sec_recovery", "partition_verify", "TZ_HTC_SVC", "tamper", "S-ON", "S-OFF",
+        "Security Level", "SECLEVEL_", "One Time Root", "unprotect emmc", "PS_HOLD", "Restarting by watchdog",
     };
     private static final String[] BOOTLOG_DROP = {
         "simlock", "imei", "meid", "password", "serial", "barcode", "addr", "key", "token", "cid", "sn",
     };
+
+    /** Holds "key" and names no unit. */
+    private static final String KEYCARD = "keycard exist";
 
     private static final String[] VERSION_KEYS = {
         "hTCVer", "QC_IMAGE_VERSION_STRING=", "IMAGE_VARIANT_STRING=", "OEM_IMAGE_VERSION_STRING=",
@@ -95,15 +101,18 @@ final class Survey {
     };
 
     /** Messages of the code paths the research follows; only whether each is present. */
-    private static final String[] FEATURES = {
+    static final String[] FEATURES = {
         "EMMC_WP_MAGIC", "emmc_wp_magic", "simlock_magic", "sec_recovery", "partition_verify_sec_backup",
         "One Time Root", "tz_wp_magic", "security_wp_magic", "keycard exist", "smart card",
         "Boot/Recovery signature checking", "msm_mpu_emmc_protect", "write protect", "writesecureflag",
         "tzbsp_oem_", "access_item", "TZ_HTC_SVC", "ro.secure", "td.sf", "ftm", "FTM",
         "HTC-BOARD-INFO", "PGFS", "htc_pg_", "secure_flag", "unlock_token", "S-ON", "S-OFF",
+        "ro.di=", "ro.op=", "SECLEVEL_", "Security Level is open", "SEC_BACKUP", "pgfs_sec_recovery_aes",
+        "sec_ex_util", "emmc_write_wp_magic", "unprotect emmc", "PS_HOLD", "MLSI", "ISLM", "LMLM",
     };
 
-    private static final String[] SYMBOLS = {
+    /** What the research's kernel modules look up by name, and the functions its root routes go through. */
+    static final String[] SYMBOLS = {
         "kallsyms_lookup_name", "selinux_enforcing", "sel_read_enforce", "printk", "__kmalloc", "kfree",
         "msleep", "probe_kernel_read", "sprint_symbol", "memblock_is_memory", "bus_find_device_by_name",
         "dev_get_drvdata", "put_device", "regulator_get", "regulator_put", "rpm_vreg_enable",
@@ -117,6 +126,8 @@ final class Survey {
         "secure_get_security_level", "secure_read_simlock", "secure_simlock_unlock",
         "init_module", "sys_init_module", "sys_finit_module", "load_module", "mem_write",
         "binder_poll", "binder_thread_release", "follow_page_mask", "faultin_page",
+        "mmc_cmdq_halt_on_empty_queue", "call_usermodehelper_setup", "call_usermodehelper_exec",
+        "kernel_restart_prepare", "pm8xxx_reset_pwr_off", "set_restart_action", "msm_restart", "__arm_ioremap",
     };
 
     private static final String[] FILES = {
@@ -254,6 +265,8 @@ final class Survey {
             if (v != null) kv("device-tree." + f, v.replace('\0', ' ').trim());
         }
         summary.put("model", prop("ro.product.model") + " (" + prop("ro.product.device") + ")");
+        summary.put("manufacturer", prop("ro.product.manufacturer"));
+        summary.put("codename", codename(prop("ro.product.manufacturer"), prop("ro.product.device")));
         summary.put("mid", first(prop("ro.aa.modelid"), prop("ro.mid"), prop("ro.boot.mid")));
         summary.put("cid", first(prop("ro.cid"), prop("ro.boot.cid"), prop("ro.aa.maincid")));
         summary.put("firmware", first(prop("ro.aa.romver"), prop("ro.build.description")));
@@ -261,6 +274,12 @@ final class Survey {
                 + (prop("ro.build.version.security_patch").length() > 0 ? ", patch " + prop("ro.build.version.security_patch") : ""));
         summary.put("bootloader", first(prop("ro.bootloader"), prop("ro.boot.bootloader")));
         summary.put("platform", prop("ro.board.platform") + " / " + prop("ro.hardware"));
+    }
+
+    /** The name the research's tables go by: lower case, and on an HTC phone without "htc_" in front. */
+    static String codename(String manufacturer, String device) {
+        String d = device.toLowerCase(Locale.US);
+        return manufacturer.toLowerCase(Locale.US).contains("htc") && d.startsWith("htc_") ? d.substring(4) : d;
     }
 
     private static String first(String... v) {
@@ -293,6 +312,11 @@ final class Survey {
                 "/sys/devices/system/cpu/present", "/sys/devices/system/cpu/online" })
             kv(f, nz(src.line(f)));
         kv("/proc/config.gz", src.read("/proc/config.gz", 0, 2) == null ? "absent or unreadable" : "present");
+        // names only: these parameters reach into TrustZone
+        String[] scm = src.list("/sys/module/scm_htc/parameters");
+        StringBuilder names = new StringBuilder();
+        if (scm != null) for (String n : scm) names.append(n).append(' ');
+        kv("scm_htc.parameters", scm == null ? "absent or unreadable" : names.toString().trim());
         String cpu = src.text("/proc/cpuinfo");
         if (cpu != null) {
             List<String> seen = new ArrayList<String>();
@@ -603,7 +627,16 @@ final class Survey {
             if (v != null) kv(a, v);
         }
         kv("sectors", nz(src.line("/sys/block/" + disk + "/size")));
-        summary.put("emmc", src.line(base + "name") + " manfid " + src.line(base + "manfid"));
+        summary.put("emmc", dash(src.line(base + "name")) + " manfid " + dash(src.line(base + "manfid")));
+        String csd = src.line(base + "csd");
+        if (csd != null && csd.matches("[0-9a-fA-F]{32}")) {
+            kv("csd", csd);
+            kv("csd.erase_group_bytes", Long.toString(Formats.csdEraseGroup(csd)));
+            kv("csd.wp_group_bytes", Long.toString(Formats.csdEraseGroup(csd) * (Formats.csdBits(csd, 32, 5) + 1)));
+            kv("csd.wp_grp_enable", Integer.toString(Formats.csdBits(csd, 31, 1)));
+            kv("csd.perm_write_protect", Integer.toString(Formats.csdBits(csd, 13, 1)));
+            kv("csd.tmp_write_protect", Integer.toString(Formats.csdBits(csd, 12, 1)));
+        }
 
         String link = src.readlink("/sys/block/" + disk + "/device");
         String card = link == null ? null : link.substring(link.lastIndexOf('/') + 1);
@@ -627,19 +660,26 @@ final class Survey {
         if (e == null) { kv("ext_csd", "unreadable (needs root and debugfs)"); return; }
         kv("ext_csd.printed", Formats.extCsdOrder(hex, e));
         kv("ext_csd.rev", Integer.toString(e[192] & 0xff));
-        int wp = e[171] & 0xff;
-        String wps = String.format(Locale.US, "0x%02x", wp)
-                + ((wp & 1) != 0 ? " US_PWR_WP_EN" : "") + ((wp & 4) != 0 ? " US_PERM_WP_EN" : "")
-                + ((wp & 0x10) != 0 ? " US_PERM_WP_DIS" : "") + ((wp & 0x40) != 0 ? " US_PWR_WP_DIS" : "");
+        String wps = Formats.userWp(e[171] & 0xff);
         kv("ext_csd.user_wp", wps);
         summary.put("emmc_user_wp", wps);
-        kv("ext_csd.boot_wp", String.format(Locale.US, "0x%02x", e[173] & 0xff));
+        kv("ext_csd.class_6_ctrl", Integer.toString(e[59] & 0xff));
+        kv("ext_csd.boot_wp", Formats.bootWp(e[173] & 0xff));
+        kv("ext_csd.boot_wp_status", String.format(Locale.US, "0x%02x", e[174] & 0xff));
         kv("ext_csd.rst_n_function", Integer.toString(e[162] & 0xff));
         kv("ext_csd.erase_group_def", Integer.toString(e[175] & 0xff));
         kv("ext_csd.partition_config", String.format(Locale.US, "0x%02x", e[179] & 0xff));
+        kv("ext_csd.partitioning_support", String.format(Locale.US, "0x%02x", e[160] & 0xff));
+        kv("ext_csd.partitions_attribute", String.format(Locale.US, "0x%02x", e[156] & 0xff));
+        kv("ext_csd.partition_setting_completed", Integer.toString(e[155] & 0xff));
+        note("erase_group_def 1: the two group sizes here count; 0: those of csd");
         kv("ext_csd.hc_erase_grp_size", Integer.toString(e[224] & 0xff));
         kv("ext_csd.hc_wp_grp_size", Integer.toString(e[221] & 0xff));
+        kv("ext_csd.erase_group_bytes", Long.toString(524288L * (e[224] & 0xff)));
         kv("ext_csd.wp_group_bytes", Long.toString(524288L * (e[224] & 0xff) * (e[221] & 0xff)));
+        kv("ext_csd.erase_timeout_mult", Integer.toString(e[223] & 0xff));
+        kv("ext_csd.erased_mem_cont", Integer.toString(e[181] & 0xff));
+        kv("ext_csd.firmware_version", Formats.hex(e, 254, 8));
         kv("ext_csd.sec_count", Long.toString(Formats.u32(e, 212)));
         kv("ext_csd.cache_ctrl", Integer.toString(e[33] & 0xff));
         kv("ext_csd.power_off_notification", Integer.toString(e[34] & 0xff));
@@ -733,7 +773,7 @@ final class Survey {
             kv(f, b.length + " bytes");
             List<String> out = new ArrayList<String>();
             for (String line : Formats.latin1(b, 0, b.length).split("\n")) {
-                String low = line.toLowerCase(Locale.US);
+                String low = line.toLowerCase(Locale.US).replace(KEYCARD, "");
                 boolean keep = false;
                 for (String k : BOOTLOG_KEEP) if (line.contains(k)) keep = true;
                 for (String k : BOOTLOG_DROP) if (low.contains(k)) keep = false;

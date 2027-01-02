@@ -2,8 +2,8 @@
 <!-- Read-only device survey; see README.md. The one file it writes is its report. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="org.htcsurvey"
-    android:versionCode="4"
-    android:versionName="2.1">
+    android:versionCode="5"
+    android:versionName="2.2">
 
     <uses-sdk
         android:minSdkVersion="9"
