@@ -59,7 +59,7 @@ sent to the shell only when it is made of letters, digits and `_.:/@+,=-`.
 | `[partitions]` | every partition with its name, start, size and what its first bytes show it to be |
 | `[emmc]` | card model, maker, date, firmware revision; the controller and its driver; write-protection, erase and size fields of CSD and EXT_CSD |
 | `[regulators]` | every regulator, and which ones supply the eMMC |
-| `[images]` | for each boot-chain image (sbl, tz, rpm, hboot/aboot, ...): size, SHA-256, version strings, and which of a list of message strings it contains. For `boot` and `recovery`: header, SHA-256, where HTC's signature sits. For the HTC settings partition: its directory, the S-ON/S-OFF word, the lock word and whether its checksum is right |
+| `[images]` | for each boot-chain image (sbl, tz, rpm, hboot/aboot, ...): size, SHA-256, version strings, and which of a list of message strings it contains. For `boot` and `recovery`: header, SHA-256, where HTC's signature sits. For the HTC settings partition: its directory, the S-ON/S-OFF word, the lock word and whether its checksum is right; the same two words from the second copy of that record, where the phone keeps one, and whether the two copies hold the same |
 | `[bootlog]` | lines of the previous start's log that mention write protection, the security flag or signature checking |
 | `[raw]` | only when asked for: the first 512 bytes of partitions up to 64 MiB that the app did not recognise |
 
@@ -81,6 +81,9 @@ another of the same model on the same firmware, apart from its security state
 - Of the HTC settings partition the report shows the directory and the first
   eight bytes of the `security` item (the rest of that item is read only to
   check its checksum). The SIM-lock items are not opened.
+- The same goes for the second copy of that item, `sec_recovery`. The HTC 10
+  Lifestyle keeps it encrypted; the app decrypts it in its own memory. Part of
+  the key belongs to the single phone. That part is not in the report.
 - The partition that holds the IMEI is not interpreted, and is not dumped
   unless you tick the raw option.
 - Checksums of boot-chain images are the same on every phone with that

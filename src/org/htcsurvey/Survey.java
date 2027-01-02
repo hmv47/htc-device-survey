@@ -1,5 +1,6 @@
 package org.htcsurvey;
 
+import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -150,6 +151,8 @@ final class Survey {
     private final List<Proc> procs = new ArrayList<Proc>();
     private long bytesRead;
     private String emmcHostDev;
+    /** The security record and its second copy, in plain; null when not there or not read. */
+    private byte[] record, copy;
 
     Survey(Source src, Map<String, String> props, Options opt, Log log) {
         this.src = src;
@@ -753,6 +756,7 @@ final class Survey {
                 kv(id + ".error", e.toString());
             }
         }
+        compareCopies();
     }
 
     private void boardInfo(Part p, String id) {
@@ -817,14 +821,14 @@ final class Survey {
             }
             kv(id + ".item." + i, name + " ; size " + size + " flags 0x" + Long.toHexString(flags) + " extents " + ext
                     + " offset 0x" + Long.toHexString(off));
-            // only this item is opened: the others hold SIM-lock data
+            // only these two items are opened: the others hold SIM-lock data
+            if (name.equals("sec_recovery")) { securityCopy(p, off, size); continue; }
             if (!name.equals("security") || size < 8 || size > 65536) continue;
             byte[] data = src.read(dev, off, (int) size);
             if (data == null || data.length < size) { kv("security", "item not read"); continue; }
             bytesRead += data.length;
             long level = Formats.u32(data, 0), lock = Formats.u32(data, 4);
-            String ls = level == 0 ? "S-OFF" : level == 3 ? "S-ON" : level == 1 ? "S-ENG" : level == 2 ? "S-DEB" : "?";
-            String ks = lock == 0x55435448L ? "UNLOCKED" : lock == 0x4c435448L ? "RELOCKED" : "LOCKED";
+            String ls = Formats.level(level), ks = Formats.lock(lock);
             kv("security.partition", p.dev + " offset 0x" + Long.toHexString(off) + " size " + size);
             kv("security.secure_flag", level + " (" + ls + ")");
             kv("security.bl_magic", Formats.hex32(lock) + " (" + ks + ")");
@@ -834,8 +838,59 @@ final class Survey {
             int c = Formats.crcRaw(entry, 0, hl, Formats.crcRaw(data, 0, (int) size, 0));
             kv("security.checksum", "stored " + Formats.hex32(stored) + " computed " + Formats.hex32(c)
                     + ((stored & 0xffffffffL) == (c & 0xffffffffL) ? " true" : " differs (or this build keeps none)"));
+            if (size >= Formats.RECORD) {
+                record = data;
+                kv("security.record_crc", Formats.recordCrc(data) ? "true" : "differs (or this build keeps none)");
+            }
             summary.put("security", ls + ", " + ks);
         }
+    }
+
+    /** The second copy of the security record, which some bootloaders keep encrypted in another partition. */
+    private void securityCopy(Part p, long off, long size) {
+        kv("security_copy.partition", p.dev + " offset 0x" + Long.toHexString(off) + " size " + size);
+        byte[] b = size < Formats.RECORD ? null : src.read("/dev/block/" + p.dev, off, Formats.RECORD);
+        if (b == null || b.length < Formats.RECORD) { kv("security_copy.content", "not read"); return; }
+        bytesRead += b.length;
+        boolean blank = true;
+        for (byte x : b) if (x != b[0] || x != 0 && x != (byte) 0xff) blank = false;
+        if (blank) { kv("security_copy.content", "blank"); summary.put("security_copy", "blank"); return; }
+        if (log != null) log.log("  opening the second copy of the security record");
+        String how = "plain, record_crc true";
+        if (!Formats.recordCrc(b)) {
+            how = "encrypted, record_crc true";
+            try {
+                b = Formats.openCopy(b);
+            } catch (GeneralSecurityException e) {
+                kv("security_copy.error", e.toString());
+                b = null;
+            }
+        }
+        if (b == null) {
+            kv("security_copy.content", "data that does not open with the key this app has");
+            summary.put("security_copy", "not readable");
+            return;
+        }
+        copy = b;
+        long level = Formats.u32(b, 0), lock = Formats.u32(b, 4);
+        kv("security_copy.content", how);
+        kv("security_copy.secure_flag", level + " (" + Formats.level(level) + ")");
+        kv("security_copy.bl_magic", Formats.hex32(lock) + " (" + Formats.lock(lock) + ")");
+        summary.put("security_copy", Formats.level(level) + ", " + Formats.lock(lock));
+    }
+
+    /** Whether the two copies hold the same, and if not, where they differ; no other byte of them is shown. */
+    private void compareCopies() {
+        if (record == null || copy == null) return;
+        StringBuilder d = new StringBuilder();
+        boolean rest = false;
+        if (Formats.u32(record, 0) != Formats.u32(copy, 0)) d.append(" secure_flag");
+        if (Formats.u32(record, 4) != Formats.u32(copy, 4)) d.append(" bl_magic");
+        for (int i = 8; i < Formats.RECORD; i++) if (record[i] != copy[i]) rest = true;
+        if (rest) d.append(" other_bytes");
+        String s = d.length() == 0 ? "same" : "differ in" + d;
+        kv("security_copy.compared", s);
+        summary.put("security_copy", summary.get("security_copy") + " ; the two copies " + (d.length() == 0 ? "are the same" : s));
     }
 
     private void bootStage(Part p, String id) {

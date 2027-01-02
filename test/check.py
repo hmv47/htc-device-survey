@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # check.py REPORT EXPECT.json MODE: asserts on a report made from the mkroot.py tree.
-# MODE: plain, stale (pgfs sum off by one), raw (--raw), open (--no-redact)
+# MODE: plain, stale (pgfs sum off by one, second record differs), raw (--raw, second record blank),
+# open (--no-redact, second record does not open)
 import json
 import sys
 
@@ -58,6 +59,17 @@ has("images", "security.secure_flag", "3 (S-ON)")
 has("images", "security.bl_magic", "00000000 (LOCKED)")
 has("images", "security.partition", "mmcblk0p2 offset 0x8400 size 4096")
 has("images", "security.checksum", "differs" if mode == "stale" else " true")
+has("images", "security.record_crc", "true")
+has("images", "security_copy.partition", "mmcblk0p9 offset 0x408800 size 4096")
+second = {
+    "plain": ("encrypted, record_crc true", "3 (S-ON)", "00000000 (LOCKED)", "same", "S-ON, LOCKED ; the two copies are the same"),
+    "stale": ("encrypted, record_crc true", "0 (S-OFF)", "55435448 (UNLOCKED)", "differ in secure_flag bl_magic other_bytes",
+              "S-OFF, UNLOCKED ; the two copies differ in secure_flag bl_magic other_bytes"),
+    "raw": ("blank", None, None, None, "blank"),
+    "open": ("data that does not open with the key this app has", None, None, None, "not readable"),
+}[mode]
+got = tuple(r["images"].get("security_copy." + k) for k in ("content", "secure_flag", "bl_magic", "compared"))
+ok(got + (r["summary"].get("security_copy"),) == second, "second security record: %r" % (got,))
 has("images", "mmcblk0p3/tz", "mbn ; ")
 has("images", "mmcblk0p3/tz", "sha256 " + want["tz"])
 has("images", "mmcblk0p3/tz.version", "hTCVer1.430.24.15")

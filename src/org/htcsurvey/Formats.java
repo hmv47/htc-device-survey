@@ -1,9 +1,14 @@
 package org.htcsurvey;
 
+import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.zip.CRC32;
+
+import javax.crypto.Cipher;
+import javax.crypto.spec.SecretKeySpec;
 
 /** The on-disk formats the report describes. Parsing only; no I/O. */
 final class Formats {
@@ -124,6 +129,60 @@ final class Formats {
         for (int i = 0; i < len; i++) c = CRC[(c ^ d[off + i]) & 0xff] ^ (c >>> 8);
         for (int i = len; i % 4 != 0; i++) c = CRC[c & 0xff] ^ (c >>> 8);
         return c;
+    }
+
+    /* ------------------------------------------------ security record */
+
+    /** The record: level, lock word, more words, and at 0x20 the CRC-32 of the 32 bytes before it. */
+    static final int RECORD = 0x400;
+
+    static boolean recordCrc(byte[] r) {
+        CRC32 c = new CRC32();
+        c.update(r, 0, 0x20);
+        return c.getValue() == u32(r, 0x20);
+    }
+
+    /**
+     * Key and IV of the second copy of the record, as the bootloader of the HTC 10
+     * Lifestyle (2.22.401.13) makes them: AES-128-CBC, the same on every such phone but
+     * for key bytes 7 and 13, which come from a fuse of the chip and are 0 here.
+     */
+    private static final int[] COPY_KEY = {
+        0xe3, 0xe0, 0x84, 0xea, 0x03, 0x38, 0x71, 0, 0x68, 0xfe, 0xaf, 0xee, 0xa4, 0, 0x10, 0x45 };
+    private static final int[] COPY_IV = {
+        0x1f, 0x13, 0x06, 0x0e, 0xcd, 0xfe, 0x3d, 0x94, 0x8e, 0x4e, 0xf3, 0x2b, 0x64, 0x1a, 0x8d, 0xb0 };
+
+    /**
+     * The second copy in plain, or null when it does not open with this key. The two
+     * bytes of the chip are found by trying: only the right pair leaves a good CRC.
+     * They are not given out, because they belong to the one phone.
+     */
+    static byte[] openCopy(byte[] sealed) throws GeneralSecurityException {
+        byte[] key = new byte[16], found = null;
+        for (int i = 0; i < 16; i++) key[i] = (byte) COPY_KEY[i];
+        Cipher aes = Cipher.getInstance("AES/ECB/NoPadding");
+        int hits = 0;
+        for (int pair = 0; pair < 0x10000; pair++) {
+            key[7] = (byte) (pair >> 8);
+            key[13] = (byte) pair;
+            if (recordCrc(cbc(aes, key, sealed, 48))) { found = key.clone(); hits++; }
+        }
+        return hits == 1 ? cbc(aes, found, sealed, RECORD) : null;
+    }
+
+    private static byte[] cbc(Cipher aes, byte[] key, byte[] in, int len) throws GeneralSecurityException {
+        aes.init(Cipher.DECRYPT_MODE, new SecretKeySpec(key, "AES"));
+        byte[] out = aes.doFinal(in, 0, len);
+        for (int i = 0; i < len; i++) out[i] ^= i < 16 ? (byte) COPY_IV[i] : in[i - 16];
+        return out;
+    }
+
+    static String level(long v) {
+        return v == 0 ? "S-OFF" : v == 3 ? "S-ON" : v == 1 ? "S-ENG" : v == 2 ? "S-DEB" : "unexpected value";
+    }
+
+    static String lock(long v) {
+        return v == 0x55435448L ? "UNLOCKED" : v == 0x4c435448L ? "RELOCKED" : v == 0 ? "LOCKED" : "unexpected value";
     }
 
     /* ----------------------------------------------------- boot images */

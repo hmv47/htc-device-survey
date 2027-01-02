@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# mkroot.py DIR [stale]: a made-up phone as a file tree, and DIR.expect.json with
+# mkroot.py DIR [MODE]: a made-up phone as a file tree, and DIR.expect.json with
 # what the report must say about it. Nothing here comes from a real unit.
 import hashlib
 import json
@@ -9,7 +9,8 @@ import sys
 import zlib
 
 root = sys.argv[1]
-stale = len(sys.argv) > 2
+mode = sys.argv[2] if len(sys.argv) > 2 else "plain"
+stale = mode == "stale"
 SERIAL, IMEI, MAC = "TESTSERIAL01", "356938035643809", "00:11:22:33:44:55"
 expect = {}
 
@@ -38,6 +39,66 @@ def raw(d, c):
     return zlib.crc32(d, c ^ 0xffffffff) ^ 0xffffffff
 
 
+# --- AES-128-CBC, for the second copy of the security record --------------
+def sbox():
+    s, p, q = [0x63] * 256, 1, 1
+    while True:
+        p ^= (p << 1 & 0xff) ^ (0x1b if p & 0x80 else 0)
+        q ^= q << 1
+        q ^= q << 2
+        q ^= q << 4
+        q &= 0xff
+        q ^= 0x09 if q & 0x80 else 0
+        s[p] = 0x63 ^ q
+        for n in range(1, 5):
+            s[p] ^= (q << n | q >> 8 - n) & 0xff
+        if p == 1:
+            return s
+
+
+S = sbox()
+
+
+def xt(a):
+    return (a << 1 ^ (0x1b if a & 0x80 else 0)) & 0xff
+
+
+def cbc(key, iv, data):
+    w, rc = [list(key[i:i + 4]) for i in range(0, 16, 4)], 1
+    for i in range(4, 44):
+        t = w[i - 1]
+        if i % 4 == 0:
+            t, rc = [S[t[1]] ^ rc, S[t[2]], S[t[3]], S[t[0]]], xt(rc)
+        w.append([a ^ b for a, b in zip(w[i - 4], t)])
+    rk, out = [sum(w[i:i + 4], []) for i in range(0, 44, 4)], b""
+    for at in range(0, len(data), 16):
+        s = [a ^ b ^ k for a, b, k in zip(data[at:at + 16], iv, rk[0])]
+        for r in range(1, 11):
+            s = [S[s[(i + 4 * (i % 4)) % 16]] for i in range(16)]
+            if r < 10:
+                s = [s[i] ^ xt(s[i] ^ s[i // 4 * 4 + (i + 1) % 4]) ^ s[i // 4 * 4] ^ s[i // 4 * 4 + 1] ^ s[i // 4 * 4 + 2]
+                     ^ s[i // 4 * 4 + 3] for i in range(16)]
+            s = [a ^ b for a, b in zip(s, rk[r])]
+        iv = bytes(s)
+        out += iv
+    return out
+
+
+# FIPS-197, appendix C.1
+assert cbc(bytes(range(16)), bytes(16), bytes.fromhex("00112233445566778899aabbccddeeff")).hex() == "69c4e0d86a7b0430d8cdb78070b4c55a"
+
+
+def pgfs(items):
+    d = bytearray(0x400 * 33)
+    d[0:28] = b"PGFS" + struct.pack("<IIIIII", 0, 32, 0, len(items), 0x20000, 0x400)
+    for i, (name, group, first, last) in enumerate(items):
+        e = 0x400 * (1 + i)
+        d[e:e + len(name)] = name
+        struct.pack_into("<IIII", d, e + 0x20, (last - first + 1) * 0x400, 0, 1, 3)
+        d[e + 0x30:e + 0x36] = bytes((0, 0x80, group, first, group, last))
+    return d
+
+
 # --- partitions ---------------------------------------------------------
 parts = {}
 
@@ -55,6 +116,8 @@ for i, (name, first, blocks) in enumerate(items):
     data = bytearray(os.urandom(blocks * 0x400))
     if i == 0:
         data[0:8] = struct.pack("<II", 3, 0)
+        data[0x20:0x24] = struct.pack("<I", zlib.crc32(data[:0x20]))
+        record = bytes(data[:0x400])
     e = bytearray(0x400)
     e[0:len(name)] = name
     struct.pack_into("<IIII", e, 0x20, len(data), 0, 1, 3)
@@ -88,6 +151,21 @@ mfg[0x40:0x40 + len(SERIAL)] = SERIAL.encode()
 mfg[0x80:0x80 + len(IMEI)] = IMEI.encode()
 parts[6] = ("mfg", bytes(mfg))
 parts[7] = ("misc", b"\0" * 16384)
+
+# the second copy, where the HTC 10 Lifestyle has it. plain: the same; stale: another level and
+# lock word; raw: blank, as on the M9; open: something the key does not open
+copy = bytearray(record)
+if stale:
+    copy[0:8] = struct.pack("<I4s", 0, b"HTCU")
+    copy[0x20:0x24] = struct.pack("<I", zlib.crc32(copy[:0x20]))
+# key bytes 7 and 13 belong to a chip; these are made up
+sealed = cbc(bytes.fromhex("e3e084ea033871a768feafeea4311045"), bytes.fromhex("1f13060ecdfe3d948e4ef32b641a8db0"), copy)
+if mode == "raw":
+    sealed = bytes(0x400)
+if mode == "open":
+    sealed = os.urandom(0x400)
+pg2 = pgfs(((b"tamper", 0x20, 0, 0), (b"sec_recovery", 0x20, 1, 4)))
+parts[9] = (None, bytes(pg2).ljust(0x408800, b"\0") + sealed + b"\0" * 0x1000)
 
 kernel, ramdisk = os.urandom(5000), os.urandom(3000)
 hdr = bytearray(2048)

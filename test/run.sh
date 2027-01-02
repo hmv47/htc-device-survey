@@ -12,7 +12,7 @@ java -cp "$W/classes" org.htcsurvey.HostTest "$W/host"
 
 run() {
     mode=$1; shift
-    python3 "$HERE/test/mkroot.py" "$W/$mode" $([ "$mode" = stale ] && echo stale)
+    python3 "$HERE/test/mkroot.py" "$W/$mode" "$mode"
     java -cp "$W/classes" org.htcsurvey.Cli --root "$W/$mode" --out "$W/$mode.txt" "$@" 2>/dev/null
     python3 "$HERE/test/check.py" "$W/$mode.txt" "$W/$mode.expect.json" "$mode"
 }
